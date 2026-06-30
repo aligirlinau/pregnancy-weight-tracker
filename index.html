@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>孕期体重记录</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans SC', sans-serif; }
+        .glass { background: rgba(255,255,255,0.85); backdrop-filter: blur(12px); }
+        .card-shadow { box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+        .gradient-bg { background: linear-gradient(135deg, #fce7f3 0%, #e0f2fe 50%, #fef3c7 100%); }
+        .tab-active { color: #db2777; border-bottom: 2px solid #db2777; }
+        .tab-inactive { color: #9ca3af; border-bottom: 2px solid transparent; }
+        .btn-primary { background: linear-gradient(135deg, #ec4899, #f59e0b); }
+        .btn-primary:active { transform: scale(0.97); }
+        .fade-in { animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity:0; transform: translateY(8px); } to { opacity:1; transform: translateY(0); } }
+        .pulse-dot { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    </style>
+</head>
+<body class="gradient-bg min-h-screen">
+    <div id="app" class="max-w-md mx-auto min-h-screen relative">
+        <!-- 顶部 -->
+        <header class="sticky top-0 z-50 glass px-5 pt-12 pb-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-xl font-bold text-gray-800">🤰 孕期体重记录</h1>
+                    <p class="text-xs text-gray-500 mt-1" id="weekInfo">计算孕周中...</p>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-pink-100 flex items-center justify-center">
+                    <i class="fas fa-baby text-pink-500 text-sm"></i>
+                </div>
+            </div>
+        </header>
+
+        <!-- 数据概览卡片 -->
+        <section class="px-5 mt-4">
+            <div class="bg-white rounded-2xl card-shadow p-5">
+                <div class="grid grid-cols-3 gap-4 text-center">
+                    <div>
+                        <p class="text-xs text-gray-400">当前体重</p>
+                        <p class="text-2xl font-bold text-gray-800 mt-1" id="currentWeight">--</p>
+                        <p class="text-xs text-gray-400">kg</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-400">较孕前</p>
+                        <p class="text-2xl font-bold mt-1" id="weightDiff">--</p>
+                        <p class="text-xs text-gray-400">kg</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-400">BMI</p>
+                        <p class="text-2xl font-bold text-gray-800 mt-1" id="currentBMI">--</p>
+                        <p class="text-xs text-gray-400" id="bmiLabel">--</p>
+                    </div>
+                </div>
+                <div class="mt-4 pt-4 border-t border-gray-100">
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm text-gray-600">体重增长状态</span>
+                        <span class="px-3 py-1 rounded-full text-xs font-medium" id="growthStatus">--</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                        <div class="bg-gradient-to-r from-pink-400 to-amber-400 h-2 rounded-full transition-all duration-500" id="progressBar" style="width:0%"></div>
+                    </div>
+                    <p class="text-xs text-gray-400 mt-1 text-right" id="progressText">--</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tab 切换 -->
+        <nav class="px-5 mt-6 flex gap-6">
+            <button onclick="switchTab('record')" id="tab-record" class="tab-active pb-2 text-sm font-medium transition-all">记录</button>
+            <button onclick="switchTab('trend')" id="tab-trend" class="tab-inactive pb-2 text-sm font-medium transition-all">趋势</button>
+            <button onclick="switchTab('diet')" id="tab-diet" class="tab-inactive pb-2 text-sm font-medium transition-all">饮食</button>
+        </nav>
+
+        <!-- 记录页面 -->
+        <section id="page-record" class="px-5 pb-24 fade-in">
+            <!-- 快速录入 -->
+            <div class="bg-white rounded-2xl card-shadow p-5 mt-4">
+                <h3 class="font-bold text-gray-800 mb-4 flex items-center gap-2">
+                    <i class="fas fa-plus-circle text-pink-500"></i> 今日记录
+                </h3>
+                <form id="recordForm" onsubmit="addRecord(event)">
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500 block mb-1">日期</label>
+                        <input type="date" id="inputDate" required class="w-full bg-gray-50 rounded-xl px-3 py-2.5 text-sm border border-gray-200 focus:border-pink-400 focus:outline-none">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label class="text-xs text-gray-500 block mb-1">空腹已排便 (kg)</label>
+                            <input type="number" id="inputWeightNaked" step="0.01" placeholder="48.50" class="w-full bg-green-50 rounded-xl px-3 py-2.5 text-sm border border-green-200 focus:border-green-400 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="text-xs text-gray-500 block mb-1">穿外套体重 (kg) *</label>
+                            <input type="number" id="inputWeight" step="0.01" required placeholder="48.90" class="w-full bg-pink-50 rounded-xl px-3 py-2.5 text-sm border border-pink-200 focus:border-pink-400 focus:outline-none">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="text-xs text-gray-500 block mb-1">排便状态</label>
+                        <div class="flex gap-2">
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="bowel" value="yes" class="hidden peer" checked>
+                                <div class="text-center py-2 rounded-xl border border-gray-200 text-sm peer-checked:bg-green-50 peer-checked:border-green-400 peer-checked:text-green-700 transition-all">
+                                    <i class="fas fa-check-circle mr-1"></i>已排便
+                                </div>
+                            </label>
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="bowel" value="no" class="hidden peer">
+                                <div class="text-center py-2 rounded-xl border border-gray-200 text-sm peer-checked:bg-amber-50 peer-checked:border-amber-400 peer-checked:text-amber-700 transition-all">
+                                    <i class="fas fa-times-circle mr-1"></i>未排便
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="text-xs text-gray-500 block mb-1">备注</label>
+                        <input type="text" id="inputNote" placeholder="如：医院测量、水肿等" class="w-full bg-gray-50 rounded-xl px-3 py-2.5 text-sm border border-gray-200 focus:border-pink-400 focus:outline-none">
+                    </div>
+                    <button type="submit" class="btn-primary w-full text-white font-medium py-3 rounded-xl shadow-lg shadow-pink-200 transition-all">
+                        <i class="fas fa-save mr-2"></i>保存记录
+                    </button>
+                </form>
+            </div>
+
+            <!-- 历史记录 -->
+            <div class="mt-6">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-bold text-gray-800">历史记录</h3>
+                    <span class="text-xs text-gray-400" id="recordCount">共 0 条</span>
+                </div>
+                <div id="recordsList" class="space-y-2"></div>
+            </div>
+        </section>
+
+        <!-- 趋势页面 -->
+        <section id="page-trend" class="px-5 pb-24 hidden fade-in">
+            <div class="bg-white rounded-2xl card-shadow p-4 mt-4">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="font-bold text-gray-800">体重变化趋势</h3>
+                    <div class="flex bg-gray-100 rounded-lg p-0.5">
+                        <button onclick="setChartRange(7)" id="range-7" class="px-3 py-1 rounded-md text-xs transition-all bg-white shadow-sm">7天</button>
+                        <button onclick="setChartRange(14)" id="range-14" class="px-3 py-1 rounded-md text-xs transition-all text-gray-500">14天</button>
+                        <button onclick="setChartRange(30)" id="range-30" class="px-3 py-1 rounded-md text-xs transition-all text-gray-500">30天</button>
+                        <button onclick="setChartRange(0)" id="range-0" class="px-3 py-1 rounded-md text-xs transition-all text-gray-500">全部</button>
+                    </div>
+                </div>
+                <div class="relative h-64">
+                    <canvas id="weightChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 统计卡片 -->
+            <div class="grid grid-cols-2 gap-3 mt-4">
+                <div class="bg-white rounded-2xl card-shadow p-4">
+                    <p class="text-xs text-gray-400">近7天平均</p>
+                    <p class="text-xl font-bold text-gray-800 mt-1" id="avg7">--</p>
+                    <p class="text-xs text-gray-400">kg</p>
+                </div>
+                <div class="bg-white rounded-2xl card-shadow p-4">
+                    <p class="text-xs text-gray-400">近7天波动</p>
+                    <p class="text-xl font-bold text-gray-800 mt-1" id="volatility7">--</p>
+                    <p class="text-xs text-gray-400">kg (±)</p>
+                </div>
+                <div class="bg-white rounded-2xl card-shadow p-4">
+                    <p class="text-xs text-gray-400">周增长速率</p>
+                    <p class="text-xl font-bold text-gray-800 mt-1" id="weeklyRate">--</p>
+                    <p class="text-xs text-gray-400">kg/周</p>
+                </div>
+                <div class="bg-white rounded-2xl card-shadow p-4">
+                    <p class="text-xs text-gray-400">预计分娩体重</p>
+                    <p class="text-xl font-bold text-gray-800 mt-1" id="predictedWeight">--</p>
+                    <p class="text-xs text-gray-400">kg (估算)</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 饮食页面 -->
+        <section id="page-diet" class="px-5 pb-24 hidden fade-in">
+            <!-- 当前孕周建议 -->
+            <div class="bg-white rounded-2xl card-shadow p-5 mt-4">
+                <h3 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <i class="fas fa-apple-alt text-green-500"></i> 当前阶段建议
+                </h3>
+                <div id="dietAdvice" class="space-y-3"></div>
+            </div>
+
+            <!-- 体重增长建议 -->
+            <div class="bg-white rounded-2xl card-shadow p-5 mt-4">
+                <h3 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <i class="fas fa-balance-scale text-amber-500"></i> 基于体重增长
+                </h3>
+                <div id="weightAdvice" class="space-y-3"></div>
+            </div>
+
+            <!-- 每日营养参考 -->
+            <div class="bg-white rounded-2xl card-shadow p-5 mt-4">
+                <h3 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <i class="fas fa-utensils text-pink-500"></i> 每日营养参考
+                </h3>
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">热量</span>
+                        <span class="text-sm font-medium" id="calorieNeed">--</span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-2">
+                        <div class="bg-pink-400 h-2 rounded-full" id="calorieBar" style="width:0%"></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">蛋白质</span>
+                        <span class="text-sm font-medium" id="proteinNeed">--</span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-2">
+                        <div class="bg-amber-400 h-2 rounded-full" id="proteinBar" style="width:0%"></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">钙</span>
+                        <span class="text-sm font-medium" id="calciumNeed">--</span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-2">
+                        <div class="bg-blue-400 h-2 rounded-full" id="calciumBar" style="width:0%"></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">铁</span>
+                        <span class="text-sm font-medium" id="ironNeed">--</span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-2">
+                        <div class="bg-red-400 h-2 rounded-full" id="ironBar" style="width:0%"></div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm text-gray-600">叶酸</span>
+                        <span class="text-sm font-medium" id="folateNeed">--</span>
+                    </div>
+                    <div class="w-full bg-gray-100 rounded-full h-2">
+                        <div class="bg-green-400 h-2 rounded-full" id="folateBar" style="width:0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 推荐食谱 -->
+            <div class="bg-white rounded-2xl card-shadow p-5 mt-4 mb-4">
+                <h3 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <i class="fas fa-carrot text-orange-500"></i> 推荐食谱
+                </h3>
+                <div id="recipeList" class="space-y-3"></div>
+            </div>
+        </section>
+
+        <!-- 设置按钮 -->
+        <div class="fixed bottom-6 right-6 z-40">
+            <button onclick="openSettings()" class="w-12 h-12 rounded-full bg-white card-shadow flex items-center justify-center text-gray-600 hover:text-pink-500 transition-all">
+                <i class="fas fa-cog"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- 设置弹窗 -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden">
+        <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" onclick="closeSettings()"></div>
+        <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl p-6 max-w-md mx-auto fade-in">
+            <div class="flex items-center justify-between mb-6">
+                <h3 class="font-bold text-lg">设置</h3>
+                <button onclick="closeSettings()" class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+                    <i class="fas fa-times text-gray-500"></i>
+                </button>
+            </div>
+            <form id="settingsForm" onsubmit="saveSettings(event)">
+                <div class="mb-4">
+                    <label class="text-sm text-gray-600 block mb-2">孕前体重 (kg)</label>
+                    <input type="number" id="preWeight" step="0.1" required class="w-full bg-gray-50 rounded-xl px-4 py-3 border border-gray-200 focus:border-pink-400 focus:outline-none">
+                </div>
+                <div class="mb-4">
+                    <label class="text-sm text-gray-600 block mb-2">身高 (cm)</label>
+                    <input type="number" id="height" step="0.1" required class="w-full bg-gray-50 rounded-xl px-4 py-3 border border-gray-200 focus:border-pink-400 focus:outline-none">
+                </div>
+                <div class="mb-4">
+                    <label class="text-sm text-gray-600 block mb-2">预产期</label>
+                    <input type="date" id="dueDateInput" required class="w-full bg-gray-50 rounded-xl px-4 py-3 border border-gray-200 focus:border-pink-400 focus:outline-none">
+                    <p class="text-xs text-gray-400 mt-1">末次月经将自动反推（预产期前 280 天）</p>
+                </div>
+                <button type="submit" class="btn-primary w-full text-white font-medium py-3 rounded-xl mt-2">
+                    保存设置
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 数据存储 ====================
+        let records = [];
+        let settings = { preWeight: 45.5, height: 157.3, lmpDate: '2026-02-07' };
+        let chartInstance = null;
+        let chartRange = 7;
+
+        // 初始化示例数据（weight = 穿外套，weightNaked = 空腹已排便）
+        const demoData = [
+            { date: '2026-06-03', weight: 47.25, weightNaked: 46.75, bowel: 'no', note: '未排便' },
+            { date: '2026-06-04', weight: 47.55, weightNaked: 47.05, bowel: 'no', note: '未排便' },
+            { date: '2026-06-05', weight: 47.30, weightNaked: 46.75, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-06', weight: 47.10, weightNaked: 46.60, bowel: 'yes', note: '已排便，医院测量' },
+            { date: '2026-06-07', weight: 47.25, weightNaked: 46.85, bowel: 'no', note: '未排便' },
+            { date: '2026-06-08', weight: 47.75, weightNaked: 47.30, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-10', weight: 48.05, weightNaked: 47.55, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-11', weight: 48.10, weightNaked: 47.65, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-12', weight: 47.90, weightNaked: 47.40, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-13', weight: 48.15, weightNaked: 47.70, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-15', weight: 48.85, weightNaked: 48.40, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-16', weight: 48.80, weightNaked: 48.35, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-17', weight: 48.80, weightNaked: 48.35, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-18', weight: 48.80, weightNaked: 48.35, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-20', weight: 48.85, weightNaked: 48.40, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-21', weight: 49.25, weightNaked: 48.75, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-22', weight: 48.50, weightNaked: 48.05, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-23', weight: 48.45, weightNaked: 48.00, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-24', weight: 48.50, weightNaked: 48.10, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-25', weight: 48.55, weightNaked: 48.10, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-26', weight: 48.75, weightNaked: 48.30, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-27', weight: 49.00, weightNaked: 48.55, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-28', weight: 49.00, weightNaked: 48.55, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-29', weight: 48.85, weightNaked: 48.40, bowel: 'yes', note: '已排便' },
+            { date: '2026-06-30', weight: 48.90, weightNaked: 48.45, bowel: 'yes', note: '已排便' },
+        ];
+
+        function loadData() {
+            const savedRecords = localStorage.getItem('pregnancy_records');
+            const savedSettings = localStorage.getItem('pregnancy_settings');
+            if (savedRecords) records = JSON.parse(savedRecords);
+            else records = [...demoData];
+            if (savedSettings) settings = JSON.parse(savedSettings);
+        }
+
+        function saveData() {
+            localStorage.setItem('pregnancy_records', JSON.stringify(records));
+            localStorage.setItem('pregnancy_settings', JSON.stringify(settings));
+        }
+
+        // ==================== 计算 ====================
+        function getGestationalWeek() {
+            if (!settings.lmpDate) return null;
+            const lmp = new Date(settings.lmpDate);
+            const today = new Date();
+            const diffDays = Math.floor((today - lmp) / (1000 * 60 * 60 * 24));
+            const weeks = Math.floor(diffDays / 7);
+            const days = diffDays % 7;
+            return { weeks, days, totalDays: diffDays };
+        }
+
+        function getBMI() {
+            if (!settings.preWeight || !settings.height) return null;
+            const h = settings.height / 100;
+            return (settings.preWeight / (h * h)).toFixed(1);
+        }
+
+        // 医生建议的体重增长规则
+        function getWeightGainRange() {
+            // 孕前 BMI 18.4（偏瘦），医生个性化建议：
+            // 孕20周前总增重 ≤3kg，20周后每周 ≤0.5kg，全程 ≤12.5kg
+            return { 
+                max: 12.5, 
+                earlyMax: 3,      // 孕20周前总增重上限
+                weeklyMax: 0.5,   // 20周后每周增重上限
+                weeksThreshold: 20,
+                label: '偏瘦（医生建议）' 
+            };
+        }
+
+        // ==================== 页面渲染 ====================
+        function updateHeader() {
+            const gw = getGestationalWeek();
+            if (gw) {
+                document.getElementById('weekInfo').textContent = `孕 ${gw.weeks} 周 ${gw.days} 天 · 预计 ${getDueDate()}`;
+            } else {
+                document.getElementById('weekInfo').textContent = '请完善设置信息';
+            }
+        }
+
+        // 预产期固定为 11月14日（从末次月经 2月7日 推算）
+        const DUE_DATE = new Date('2026-11-14');
+        function getDueDate() {
+            if (!settings.lmpDate) return '--';
+            // 预产期始终用固定值，不受末次月经设置影响
+            return `${DUE_DATE.getMonth() + 1}月${DUE_DATE.getDate()}日分娩`;
+        }
+
+        function updateOverview() {
+            if (records.length === 0) return;
+            const sorted = [...records].sort((a, b) => new Date(b.date) - new Date(a.date));
+            const latest = sorted[0];
+            const diff = (latest.weight - settings.preWeight).toFixed(2);
+            const bmi = (latest.weight / Math.pow(settings.height / 100, 2)).toFixed(1);
+            const range = getWeightGainRange();
+            const gw = getGestationalWeek();
+
+            document.getElementById('currentWeight').textContent = latest.weight.toFixed(2);
+            document.getElementById('weightDiff').textContent = (diff > 0 ? '+' : '') + diff;
+            document.getElementById('weightDiff').className = 'text-2xl font-bold mt-1 ' + (diff > 0 ? 'text-pink-500' : 'text-gray-800');
+            document.getElementById('currentBMI').textContent = bmi;
+
+            const bmiVal = parseFloat(bmi);
+            let bmiLabel = '正常';
+            if (bmiVal < 18.5) bmiLabel = '偏瘦';
+            else if (bmiVal > 24) bmiLabel = '超重';
+            document.getElementById('bmiLabel').textContent = bmiLabel;
+
+            if (range && gw) {
+                const currentWeeks = gw.totalDays / 7;
+                // 医生建议：20周前 ≤3kg，20周后每周 ≤0.5kg
+                let expectedMax;
+                if (currentWeeks <= range.weeksThreshold) {
+                    expectedMax = range.earlyMax;
+                } else {
+                    const weeksAfter = currentWeeks - range.weeksThreshold;
+                    expectedMax = range.earlyMax + weeksAfter * range.weeklyMax;
+                }
+                const progress = Math.min(100, Math.max(0, (diff / range.max * 100)));
+                document.getElementById('progressBar').style.width = progress + '%';
+
+                let status = '正常范围内';
+                let statusColor = 'bg-green-100 text-green-700';
+                if (diff > expectedMax + 0.5) { status = '增长偏快 ⚠️'; statusColor = 'bg-red-100 text-red-700'; }
+                else if (diff > expectedMax) { status = '接近上限'; statusColor = 'bg-amber-100 text-amber-700'; }
+                document.getElementById('growthStatus').textContent = status;
+                document.getElementById('growthStatus').className = 'px-3 py-1 rounded-full text-xs font-medium ' + statusColor;
+                const prefix = currentWeeks <= range.weeksThreshold ? '20周前' : '20周后';
+                document.getElementById('progressText').textContent = `${prefix}上限: ${expectedMax.toFixed(1)}kg · 已增 ${diff}kg · 全程上限 ${range.max}kg`;
+            }
+        }
+
+        function renderRecords() {
+            const sorted = [...records].sort((a, b) => new Date(b.date) - new Date(a.date));
+            document.getElementById('recordCount').textContent = `共 ${sorted.length} 条`;
+            const container = document.getElementById('recordsList');
+            container.innerHTML = '';
+
+            sorted.forEach((r, i) => {
+                const prev = sorted[i + 1];
+                let change = '';
+                if (prev) {
+                    const d = (r.weight - prev.weight).toFixed(2);
+                    change = d > 0 ? `<span class="text-pink-500 text-xs">+${d}</span>` : d < 0 ? `<span class="text-green-500 text-xs">${d}</span>` : '<span class="text-gray-400 text-xs">0</span>';
+                }
+                const bowelIcon = r.bowel === 'yes'
+                    ? '<span class="text-green-500"><i class="fas fa-check-circle text-xs"></i></span>'
+                    : '<span class="text-amber-500"><i class="fas fa-times-circle text-xs"></i></span>';
+
+                const div = document.createElement('div');
+                div.className = 'bg-white rounded-xl card-shadow p-4 flex items-center justify-between';
+                const nakedStr = r.weightNaked ? ` <span class="text-xs text-gray-400">净${r.weightNaked.toFixed(2)}</span>` : '';
+                div.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-pink-50 flex items-center justify-center text-pink-500 font-bold text-sm">
+                            ${new Date(r.date).getDate()}
+                        </div>
+                        <div>
+                            <p class="font-bold text-gray-800">${r.weight.toFixed(2)} kg ${change}${nakedStr}</p>
+                            <p class="text-xs text-gray-400">${r.note || ''}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        ${bowelIcon}
+                        <button onclick="deleteRecord('${r.date}')" class="text-gray-300 hover:text-red-400 ml-1">
+                            <i class="fas fa-trash-alt text-xs"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function addRecord(e) {
+            e.preventDefault();
+            const date = document.getElementById('inputDate').value;
+            const weight = parseFloat(document.getElementById('inputWeight').value);
+            const weightNakedVal = document.getElementById('inputWeightNaked').value;
+            const weightNaked = weightNakedVal ? parseFloat(weightNakedVal) : null;
+            const bowel = document.querySelector('input[name="bowel"]:checked').value;
+            const note = document.getElementById('inputNote').value;
+
+            const existing = records.findIndex(r => r.date === date);
+            if (existing >= 0) records[existing] = { date, weight, weightNaked, bowel, note };
+            else records.push({ date, weight, weightNaked, bowel, note });
+
+            saveData();
+            renderRecords();
+            updateOverview();
+            updateChart();
+            updateTrendStats();
+            updateDiet();
+
+            document.getElementById('recordForm').reset();
+            document.getElementById('inputDate').value = new Date().toISOString().split('T')[0];
+        }
+
+        function deleteRecord(date) {
+            if (!confirm('确定删除这条记录？')) return;
+            records = records.filter(r => r.date !== date);
+            saveData();
+            renderRecords();
+            updateOverview();
+            updateChart();
+            updateTrendStats();
+            updateDiet();
+        }
+
+        // ==================== 图表 ====================
+        function updateChart() {
+            const sorted = [...records].sort((a, b) => new Date(a.date) - new Date(b.date));
+            let display = sorted;
+            if (chartRange > 0) {
+                display = sorted.slice(-chartRange);
+            }
+
+            const labels = display.map(r => {
+                const d = new Date(r.date);
+                return `${d.getMonth() + 1}/${d.getDate()}`;
+            });
+            const data = display.map(r => r.weight);
+
+            if (chartInstance) chartInstance.destroy();
+
+            const ctx = document.getElementById('weightChart').getContext('2d');
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: '体重 (kg)',
+                        data,
+                        borderColor: '#ec4899',
+                        backgroundColor: 'rgba(236, 72, 153, 0.1)',
+                        borderWidth: 2.5,
+                        pointRadius: 3,
+                        pointBackgroundColor: '#fff',
+                        pointBorderColor: '#ec4899',
+                        pointBorderWidth: 2,
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            grid: { color: 'rgba(0,0,0,0.03)' },
+                            ticks: { font: { size: 10 } }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { font: { size: 10 }, maxRotation: 45 }
+                        }
+                    }
+                }
+            });
+        }
+
+        function setChartRange(days) {
+            chartRange = days;
+            ['7','14','30','0'].forEach(d => {
+                const btn = document.getElementById('range-' + d);
+                if (parseInt(d) === days) {
+                    btn.className = 'px-3 py-1 rounded-md text-xs transition-all bg-white shadow-sm';
+                } else {
+                    btn.className = 'px-3 py-1 rounded-md text-xs transition-all text-gray-500';
+                }
+            });
+            updateChart();
+        }
+
+        function updateTrendStats() {
+            const sorted = [...records].sort((a, b) => new Date(a.date) - new Date(b.date));
+            if (sorted.length < 2) return;
+
+            const recent7 = sorted.slice(-7);
+            const avg7 = recent7.reduce((s, r) => s + r.weight, 0) / recent7.length;
+            const weights7 = recent7.map(r => r.weight);
+            const max7 = Math.max(...weights7);
+            const min7 = Math.min(...weights7);
+
+            document.getElementById('avg7').textContent = avg7.toFixed(2);
+            document.getElementById('volatility7').textContent = ((max7 - min7) / 2).toFixed(2);
+
+            const first = sorted[0];
+            const last = sorted[sorted.length - 1];
+            const daysDiff = Math.max(1, (new Date(last.date) - new Date(first.date)) / (1000 * 60 * 60 * 24));
+            const weeklyRate = ((last.weight - first.weight) / daysDiff * 7).toFixed(2);
+            document.getElementById('weeklyRate').textContent = (weeklyRate > 0 ? '+' : '') + weeklyRate;
+
+            const gw = getGestationalWeek();
+            if (gw) {
+                const remainingWeeks = Math.max(0, 40 - gw.totalDays / 7);
+                const predicted = (last.weight + weeklyRate * remainingWeeks).toFixed(1);
+                document.getElementById('predictedWeight').textContent = predicted;
+            }
+        }
+
+        // ==================== 饮食建议 ====================
+        function updateDiet() {
+            const gw = getGestationalWeek();
+            const diff = records.length > 0 ? records[records.length - 1].weight - settings.preWeight : 0;
+            const range = getWeightGainRange();
+
+            // 阶段建议
+            const stageAdvice = [];
+            if (gw) {
+                if (gw.totalDays < 90) {
+                    stageAdvice.push({ icon: 'fa-leaf', color: 'text-green-500', title: '孕早期重点', text: '补充叶酸 400μg/天，多吃深绿色蔬菜。少食多餐缓解孕吐。' });
+                    stageAdvice.push({ icon: 'fa-ban', color: 'text-red-500', title: '避免', text: '生冷食物、未煮熟肉类、酒精、过量咖啡因。' });
+                } else if (gw.totalDays < 180) {
+                    stageAdvice.push({ icon: 'fa-bone', color: 'text-blue-500', title: '孕中期重点', text: '增加钙和蛋白质摄入，每天一杯牛奶+一个鸡蛋。适量增加热量（+300kcal/天）。' });
+                    stageAdvice.push({ icon: 'fa-fish', color: 'text-cyan-500', title: '推荐', text: '深海鱼（DHA）、瘦肉、豆制品、坚果。' });
+                } else {
+                    stageAdvice.push({ icon: 'fa-bolt', color: 'text-amber-500', title: '孕晚期重点', text: '控制体重增速，增加优质蛋白和铁。预防便秘，多吃膳食纤维。' });
+                    stageAdvice.push({ icon: 'fa-heart', color: 'text-red-500', title: '注意', text: '避免高糖高盐，预防妊娠高血压和妊娠糖尿病。' });
+                }
+            }
+
+            const dietContainer = document.getElementById('dietAdvice');
+            dietContainer.innerHTML = stageAdvice.map(a => `
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center ${a.color}">
+                        <i class="fas ${a.icon}"></i>
+                    </div>
+                    <div>
+                        <p class="font-medium text-sm text-gray-800">${a.title}</p>
+                        <p class="text-xs text-gray-500 mt-0.5">${a.text}</p>
+                    </div>
+                </div>
+            `).join('');
+
+            // 体重增长建议（基于医生个性化建议）
+            const weightAdvice = [];
+            if (range && diff !== null && gw) {
+                const currentWeeks = gw.totalDays / 7;
+                let expectedMax;
+                if (currentWeeks <= range.weeksThreshold) {
+                    expectedMax = range.earlyMax;
+                } else {
+                    const weeksAfter = currentWeeks - range.weeksThreshold;
+                    expectedMax = range.earlyMax + weeksAfter * range.weeklyMax;
+                }
+                if (diff > expectedMax + 0.5) {
+                    weightAdvice.push({ icon: 'fa-arrow-down', color: 'text-red-500', title: '增长偏快 ⚠️', text: `医生建议当前阶段增重 ≤${expectedMax.toFixed(1)}kg，已超出。减少精制碳水，增加蔬菜和粗粮比例，控制水果摄入。` });
+                } else if (diff > expectedMax) {
+                    weightAdvice.push({ icon: 'fa-exclamation-triangle', color: 'text-amber-500', title: '接近上限', text: `医生建议当前阶段增重 ≤${expectedMax.toFixed(1)}kg，已接近上限。注意饮食结构，避免高糖高油食物。` });
+                } else {
+                    weightAdvice.push({ icon: 'fa-check', color: 'text-green-500', title: '增长良好 ✅', text: `当前增重 ${diff}kg，在医生建议范围内（当前阶段 ≤${expectedMax.toFixed(1)}kg）。保持均衡饮食即可。` });
+                }
+            }
+            // 近一周增速检查（20周后每周 ≤0.5kg）
+            if (records.length >= 7 && gw && gw.totalDays / 7 > range.weeksThreshold) {
+                const sorted = [...records].sort((a, b) => new Date(a.date) - new Date(b.date));
+                const weekAgo = sorted[sorted.length - 7];
+                const latest = sorted[sorted.length - 1];
+                if (weekAgo) {
+                    const weeklyGain = latest.weight - weekAgo.weight;
+                    if (weeklyGain > range.weeklyMax + 0.1) {
+                        weightAdvice.push({ icon: 'fa-exclamation-triangle', color: 'text-red-500', title: '近一周增速过快', text: `近7天增重 ${weeklyGain.toFixed(2)}kg，超过医生建议的 ≤${range.weeklyMax}kg/周。建议减少高热量零食，增加散步等轻度运动。` });
+                    }
+                }
+            }
+
+            document.getElementById('weightAdvice').innerHTML = weightAdvice.map(a => `
+                <div class="flex gap-3">
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center ${a.color}">
+                        <i class="fas ${a.icon}"></i>
+                    </div>
+                    <div>
+                        <p class="font-medium text-sm text-gray-800">${a.title}</p>
+                        <p class="text-xs text-gray-500 mt-0.5">${a.text}</p>
+                    </div>
+                </div>
+            `).join('');
+
+            // 营养参考
+            const bmi = parseFloat(getBMI());
+            let baseCal = 1800;
+            if (bmi < 18.5) baseCal = 2000;
+            else if (bmi > 24) baseCal = 1700;
+
+            let extraCal = 0;
+            if (gw) {
+                if (gw.totalDays >= 90 && gw.totalDays < 180) extraCal = 300;
+                else if (gw.totalDays >= 180) extraCal = 450;
+            }
+            const totalCal = baseCal + extraCal;
+            document.getElementById('calorieNeed').textContent = `${totalCal} kcal`;
+            document.getElementById('calorieBar').style.width = '75%';
+
+            let protein = 60;
+            if (gw && gw.totalDays >= 90) protein = 75;
+            if (gw && gw.totalDays >= 180) protein = 85;
+            document.getElementById('proteinNeed').textContent = `${protein} g`;
+            document.getElementById('proteinBar').style.width = '70%';
+
+            document.getElementById('calciumNeed').textContent = '1000 mg';
+            document.getElementById('calciumBar').style.width = '80%';
+
+            document.getElementById('ironNeed').textContent = '27 mg';
+            document.getElementById('ironBar').style.width = '65%';
+
+            document.getElementById('folateNeed').textContent = '600 μg';
+            document.getElementById('folateBar').style.width = '85%';
+
+            // 推荐食谱
+            const recipes = [
+                { name: '早餐推荐', items: '全麦面包 + 水煮蛋 + 牛奶 + 小番茄', cal: '~350kcal' },
+                { name: '加餐推荐', items: '无糖酸奶 + 一小把坚果', cal: '~200kcal' },
+                { name: '午餐推荐', items: '杂粮饭 + 清蒸鱼 + 蒜蓉西兰花 + 豆腐汤', cal: '~550kcal' },
+                { name: '晚餐推荐', items: '小米粥 + 瘦肉炒时蔬 + 凉拌黄瓜', cal: '~400kcal' },
+            ];
+            document.getElementById('recipeList').innerHTML = recipes.map(r => `
+                <div class="bg-gray-50 rounded-xl p-3">
+                    <div class="flex justify-between items-center">
+                        <span class="font-medium text-sm text-gray-800">${r.name}</span>
+                        <span class="text-xs text-gray-400">${r.cal}</span>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1">${r.items}</p>
+                </div>
+            `).join('');
+        }
+
+        // ==================== 设置 ====================
+        function openSettings() {
+            document.getElementById('preWeight').value = settings.preWeight;
+            document.getElementById('height').value = settings.height;
+            // 显示预产期：优先用固定的 DUE_DATE，否则从 lmpDate 推算
+            document.getElementById('dueDateInput').value = DUE_DATE.toISOString().split('T')[0];
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        function closeSettings() {
+            document.getElementById('settingsModal').classList.add('hidden');
+        }
+
+        function saveSettings(e) {
+            e.preventDefault();
+            settings.preWeight = parseFloat(document.getElementById('preWeight').value);
+            settings.height = parseFloat(document.getElementById('height').value);
+            const dueVal = document.getElementById('dueDateInput').value;
+            if (dueVal) {
+                const due = new Date(dueVal);
+                // 从预产期反推末次月经：预产期 - 280 天
+                const lmp = new Date(due.getTime() - 280 * 24 * 60 * 60 * 1000);
+                settings.lmpDate = lmp.toISOString().split('T')[0];
+            }
+            saveData();
+            closeSettings();
+            updateHeader();
+            updateOverview();
+            updateDiet();
+            alert('设置已保存！');
+        }
+
+        // ==================== Tab 切换 ====================
+        function switchTab(tab) {
+            ['record', 'trend', 'diet'].forEach(t => {
+                document.getElementById('page-' + t).classList.add('hidden');
+                document.getElementById('tab-' + t).classList.remove('tab-active');
+                document.getElementById('tab-' + t).classList.add('tab-inactive');
+            });
+            document.getElementById('page-' + tab).classList.remove('hidden');
+            document.getElementById('tab-' + tab).classList.add('tab-active');
+            document.getElementById('tab-' + tab).classList.remove('tab-inactive');
+
+            if (tab === 'trend') {
+                setTimeout(() => { updateChart(); updateTrendStats(); }, 50);
+            }
+            if (tab === 'diet') updateDiet();
+        }
+
+        // ==================== 初始化 ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadData();
+            document.getElementById('inputDate').value = new Date().toISOString().split('T')[0];
+            updateHeader();
+            updateOverview();
+            renderRecords();
+            updateDiet();
+        });
+    </script>
+</body>
+</html>
